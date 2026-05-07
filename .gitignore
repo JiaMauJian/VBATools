@@ -1,0 +1,15 @@
+# Excel 二進位檔（只追蹤 src/ 裡的純文字程式碼）
+*.xls
+*.xlsx
+*.xlsm
+*.xlsb
+*.xlam
+
+# Excel 暫存鎖定檔
+~$*
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db

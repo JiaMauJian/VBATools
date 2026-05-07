@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem \"c:\\\\Users\\\\amau7\\\\Desktop\\\\VBATools\" -Force)",
+      "Bash(mkdir -p \"c:/Users/amau7/Desktop/VBATools/.vscode\")"
+    ],
+    "additionalDirectories": [
+      "c:\\Users\\amau7\\Desktop\\VBATools"
+    ]
+  }
+}
