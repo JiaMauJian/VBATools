@@ -3,8 +3,8 @@ Option Explicit
 
 ' ============================================================
 ' VBA Module Export / Import Tool
-' Before use: Trust Center -> Macro Settings ->
-'   check "Trust access to the VBA project object model"
+' Export: VBE (Big5) -> UTF-8 stored in src/
+' Import: UTF-8 from src/ -> temp Big5 -> VBE -> delete temp
 ' ============================================================
 
 Private Const SRC_FOLDER As String = "src"
@@ -14,17 +14,17 @@ Sub ExportAllModules()
     Set wb = ActiveWorkbook
 
     If wb Is Nothing Then
-        MsgBox "沒有作用中的活頁簿，請先點選要匯出的活頁簿視窗。", vbExclamation
+        MsgBox "No active workbook. Click the target workbook window first.", vbExclamation
         Exit Sub
     End If
 
     If wb.Path = "" Then
-        MsgBox "請先儲存活頁簿，再執行匯出。", vbExclamation
+        MsgBox "Please save the workbook before exporting.", vbExclamation
         Exit Sub
     End If
 
     If wb Is ThisWorkbook Then
-        If MsgBox("你正要匯出工具活頁簿本身（" & wb.Name & "），確定嗎？", _
+        If MsgBox("You are about to export the tool workbook itself (" & wb.Name & "). Continue?", _
                   vbQuestion + vbYesNo) = vbNo Then Exit Sub
     End If
 
@@ -39,20 +39,25 @@ Sub ExportAllModules()
 
     Dim comp As Object
     Dim ext As String
+    Dim filePath As String
     Dim count As Long
     count = 0
 
     For Each comp In wb.VBProject.VBComponents
         ext = GetExtension(comp.Type)
         If ext <> "" Then
+            filePath = exportPath & comp.Name & ext
             On Error Resume Next
-            comp.Export exportPath & comp.Name & ext
-            If Err.Number = 0 Then count = count + 1
+            comp.Export filePath
+            If Err.Number = 0 Then
+                ConvertFileToUTF8 filePath
+                count = count + 1
+            End If
             On Error GoTo 0
         End If
     Next comp
 
-    MsgBox "已匯出 " & count & " 個模組到：" & vbCrLf & exportPath, vbInformation
+    MsgBox "Exported " & count & " module(s) (UTF-8) to:" & vbCrLf & exportPath, vbInformation
 End Sub
 
 Sub ImportAllModules()
@@ -60,17 +65,17 @@ Sub ImportAllModules()
     Set wb = ActiveWorkbook
 
     If wb Is Nothing Then
-        MsgBox "沒有作用中的活頁簿，請先點選要匯入的活頁簿視窗。", vbExclamation
+        MsgBox "No active workbook. Click the target workbook window first.", vbExclamation
         Exit Sub
     End If
 
     If wb.Path = "" Then
-        MsgBox "請先儲存活頁簿。", vbExclamation
+        MsgBox "Please save the workbook first.", vbExclamation
         Exit Sub
     End If
 
     If wb Is ThisWorkbook Then
-        If MsgBox("你正要匯入到工具活頁簿本身（" & wb.Name & "），確定嗎？", _
+        If MsgBox("You are about to import into the tool workbook itself (" & wb.Name & "). Continue?", _
                   vbQuestion + vbYesNo) = vbNo Then Exit Sub
     End If
 
@@ -78,12 +83,12 @@ Sub ImportAllModules()
     importPath = wb.Path & "\" & SRC_FOLDER & "\"
 
     If Dir(importPath, vbDirectory) = "" Then
-        MsgBox "找不到 src 資料夾：" & importPath, vbExclamation
+        MsgBox "src folder not found: " & importPath, vbExclamation
         Exit Sub
     End If
 
-    If MsgBox("即將從 " & importPath & " 匯入所有模組" & vbCrLf & _
-              "現有同名模組會被覆蓋，繼續嗎？", _
+    If MsgBox("Import all modules from:" & vbCrLf & importPath & vbCrLf & _
+              "Existing modules with the same name will be overwritten. Continue?", _
               vbQuestion + vbYesNo) = vbNo Then Exit Sub
 
     Dim fileName As String
@@ -103,29 +108,31 @@ Sub ImportAllModules()
             If IsDocumentModule(wb, compName) Then
                 ReplaceDocumentModule wb, compName, fullPath
             Else
+                Dim tempPath As String
+                tempPath = CreateTempBig5(fullPath)
                 RemoveModuleIfExists wb, compName
-                wb.VBProject.VBComponents.Import fullPath
+                wb.VBProject.VBComponents.Import tempPath
+                Kill tempPath
             End If
             count = count + 1
         End If
         fileName = Dir
     Loop
 
-    MsgBox "已匯入 " & count & " 個模組。", vbInformation
+    MsgBox "Imported " & count & " module(s).", vbInformation
 End Sub
 
-' --- 用檔案選擇器挑單一模組匯入 ---
 Sub ImportSelectedModule()
     Dim wb As Workbook
     Set wb = ActiveWorkbook
 
     If wb Is Nothing Then
-        MsgBox "沒有作用中的活頁簿，請先點選要匯入的活頁簿視窗。", vbExclamation
+        MsgBox "No active workbook. Click the target workbook window first.", vbExclamation
         Exit Sub
     End If
 
     If wb.Path = "" Then
-        MsgBox "請先儲存活頁簿。", vbExclamation
+        MsgBox "Please save the workbook first.", vbExclamation
         Exit Sub
     End If
 
@@ -136,9 +143,9 @@ Sub ImportSelectedModule()
     Dim fd As FileDialog
     Set fd = Application.FileDialog(msoFileDialogFilePicker)
     With fd
-        .Title = "選擇要匯入的模組"
+        .Title = "Select module to import"
         .Filters.Clear
-        .Filters.Add "VBA 模組", "*.bas;*.cls;*.frm"
+        .Filters.Add "VBA Modules", "*.bas;*.cls;*.frm"
         .InitialFileName = initDir
         .AllowMultiSelect = False
         If .Show = False Then Exit Sub
@@ -155,12 +162,64 @@ Sub ImportSelectedModule()
     If IsDocumentModule(wb, compName) Then
         ReplaceDocumentModule wb, compName, filePath
     Else
+        Dim tempPath As String
+        tempPath = CreateTempBig5(filePath)
         RemoveModuleIfExists wb, compName
-        wb.VBProject.VBComponents.Import filePath
+        wb.VBProject.VBComponents.Import tempPath
+        Kill tempPath
     End If
 
-    MsgBox "已匯入：" & fileName, vbInformation
+    MsgBox "Imported: " & fileName, vbInformation
 End Sub
+
+' ============================================================
+' Encoding helpers (ADODB.Stream)
+' ============================================================
+
+Private Sub ConvertFileToUTF8(filePath As String)
+    Dim st As Object
+    Set st = CreateObject("ADODB.Stream")
+
+    st.Open
+    st.Type = 2
+    st.Charset = "Big5"
+    st.LoadFromFile filePath
+    Dim content As String
+    content = st.ReadText
+    st.Close
+
+    st.Open
+    st.Type = 2
+    st.Charset = "UTF-8"
+    st.WriteText content
+    st.SaveToFile filePath, 2
+    st.Close
+End Sub
+
+Private Function CreateTempBig5(srcPath As String) As String
+    Dim st As Object
+    Set st = CreateObject("ADODB.Stream")
+
+    st.Open
+    st.Type = 2
+    st.Charset = "UTF-8"
+    st.LoadFromFile srcPath
+    Dim content As String
+    content = st.ReadText
+    st.Close
+
+    Dim tempPath As String
+    tempPath = Environ("TEMP") & "\_vbatools_" & Mid(srcPath, InStrRev(srcPath, "\") + 1)
+
+    st.Open
+    st.Type = 2
+    st.Charset = "Big5"
+    st.WriteText content
+    st.SaveToFile tempPath, 2
+    st.Close
+
+    CreateTempBig5 = tempPath
+End Function
 
 ' ============================================================
 ' Helper Functions
@@ -204,16 +263,29 @@ Private Sub ReplaceDocumentModule(wb As Workbook, compName As String, filePath A
         If .CountOfLines > 0 Then .DeleteLines 1, .CountOfLines
     End With
 
-    Dim fileNum As Integer
+    Dim st As Object
+    Set st = CreateObject("ADODB.Stream")
+    st.Open
+    st.Type = 2
+    st.Charset = "UTF-8"
+    st.LoadFromFile filePath
+    Dim allContent As String
+    allContent = st.ReadText
+    st.Close
+
+    allContent = Replace(allContent, Chr(13) & Chr(10), Chr(10))
+    allContent = Replace(allContent, Chr(13), Chr(10))
+    Dim lines() As String
+    lines = Split(allContent, Chr(10))
+
     Dim fileContent As String
-    Dim line As String
     Dim inHeader As Boolean
     inHeader = True
+    Dim i As Long
 
-    fileNum = FreeFile
-    Open filePath For Input As #fileNum
-    Do While Not EOF(fileNum)
-        Line Input #fileNum, line
+    For i = 0 To UBound(lines)
+        Dim line As String
+        line = lines(i)
         If inHeader Then
             If Left(line, 9) = "Attribute" Or Left(line, 7) = "VERSION" Or _
                Left(line, 5) = "BEGIN" Or Left(line, 3) = "END" Or _
@@ -227,8 +299,7 @@ Private Sub ReplaceDocumentModule(wb As Workbook, compName As String, filePath A
         Else
             fileContent = fileContent & line & vbCrLf
         End If
-    Loop
-    Close #fileNum
+    Next i
 
     If Len(fileContent) > 0 Then
         comp.CodeModule.AddFromString fileContent
@@ -247,4 +318,3 @@ Private Sub CleanFolder(folderPath As String)
         fileName = Dir
     Loop
 End Sub
-
